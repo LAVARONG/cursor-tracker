@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cursor 用量与任务监控</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e6e9f0;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --teal:#0d9488; --teal-soft:#e6fffa;
+    --ok:#059669; --ok-soft:#ecfdf5; --warn:#b45309; --warn-soft:#fffbeb; --bad:#b91c1c; --bad-soft:#fef2f2;
+    --radius:14px; --shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px rgba(15,23,42,.05);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .num{font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}
+  .small{font-size:12px;font-weight:400}
+  .topbar{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 28px;background:rgba(244,246,250,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:12px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#4f46e5,#0d9488);color:#fff;display:grid;place-items:center;font-size:18px;font-weight:700}
+  h1{font-size:17px;margin:0;letter-spacing:.2px}
+  .sub{font-size:12px;color:var(--muted);margin-top:1px}
+  .top-right{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+  .live{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ok);background:var(--ok-soft);padding:4px 10px;border-radius:999px}
+  .live i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(5,150,105,.5);animation:pulse 1.8s infinite}
+  .live.off{color:var(--muted);background:#f1f5f9}
+  .live.off i{background:#94a3b8;animation:none;box-shadow:none}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(5,150,105,.45)}70%{box-shadow:0 0 0 7px rgba(5,150,105,0)}100%{box-shadow:0 0 0 0 rgba(5,150,105,0)}}
+  .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px 12px;border-radius:9px;font-size:13px;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:#c7cdf9;color:var(--accent)}
+  .btn:disabled{opacity:.55;cursor:default}
+  main{max-width:1320px;margin:0 auto;padding:22px 28px 48px}
+  section{margin-bottom:18px}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
+  .kpi .label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px}
+  .kpi .value{font-size:26px;font-weight:700;letter-spacing:-.3px;margin:6px 0 4px;line-height:1.15}
+  .kpi .value small{font-size:13px;font-weight:500;color:var(--muted);margin-left:3px}
+  .kpi .foot{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kpi.hero{background:linear-gradient(135deg,#4f46e5 0%,#4338ca 55%,#0d9488 130%);border:none;color:#fff}
+  .kpi.hero .label,.kpi.hero .foot,.kpi.hero .value small{color:rgba(255,255,255,.78)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .panel h2{font-size:15px;margin:0;font-weight:650}
+  .panel .hint{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}
+  .grid-2{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+  @media (max-width:980px){.kpis{grid-template-columns:repeat(2,1fr)}.grid-2{grid-template-columns:1fr}}
+  /* active tasks */
+  .active-panel{border-left:3px solid var(--accent)}
+  .active-empty{display:flex;align-items:center;gap:10px;color:var(--muted);padding:14px 4px;font-size:13px}
+  .active-empty .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1}
+  .task{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:10px;background:linear-gradient(180deg,#fbfcff,#fff)}
+  .task:last-child{margin-bottom:0}
+  .task-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+  .task-title{font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .task-prompt{margin-top:8px;color:#334155;white-space:pre-wrap;word-break:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .task-meta{margin-top:10px;display:flex;gap:18px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+  .task-meta b{color:var(--ink);font-weight:600}
+  .running-badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--accent);background:var(--accent-soft);padding:2px 9px;border-radius:999px;white-space:nowrap}
+  .running-badge.waiting{color:var(--warn);background:var(--warn-soft)}
+  .running-badge i{width:6px;height:6px;border-radius:50%;background:currentColor;animation:pulse 1.4s infinite}
+  /* chips / badges */
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:500;background:#f1f5f9;color:#334155;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .chip.model{background:var(--accent-soft);color:#3730a3;font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px}
+  .chip.req{background:#f1f5f9;color:var(--muted);font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px}
+  .arrow{color:#94a3b8;font-size:12px;margin:0 2px}
+  .pill{display:inline-flex;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .pill.ok{background:var(--ok-soft);color:var(--ok)}
+  .pill.warn{background:var(--warn-soft);color:var(--warn)}
+  .pill.bad{background:var(--bad-soft);color:var(--bad)}
+  .pill.run{background:var(--accent-soft);color:var(--accent)}
+  .pill.neutral{background:#f1f5f9;color:var(--muted)}
+  /* charts */
+  .chart{width:100%;height:auto;display:block}
+  .chart .grid{stroke:#eef1f6;stroke-width:1}
+  .chart .axis{fill:#94a3b8;font-size:10px}
+  .chart .val{fill:#334155;font-size:10px;font-weight:600}
+  .chart .bar{fill:#6366f1}
+  .chart .bar:hover{fill:#4f46e5}
+  .chart .bar-zero{fill:#e2e8f0}
+  .legend{display:flex;gap:14px;margin-top:6px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .model-row{display:grid;grid-template-columns:minmax(150px,1.35fr) 1fr auto;gap:10px;align-items:center;padding:7px 0}
+  .model-name{font-family:"Cascadia Code",Consolas,monospace;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar-track{height:8px;border-radius:999px;background:#eef1f6;overflow:hidden}
+  .bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#6366f1,#0d9488)}
+  .model-stat{font-size:12px;color:var(--muted);white-space:nowrap}
+  .model-stat b{color:var(--ink)}
+  /* tables */
+  .tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  input[type=search],select{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font-size:13px;color:var(--ink);outline:none;min-width:150px}
+  input[type=search]:focus,select:focus{border-color:#a5b4fc}
+  .table-wrap{overflow-x:auto;margin:0 -4px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{font-size:11.5px;font-weight:600;color:var(--muted);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfd}
+  td{padding:9px 10px;border-bottom:1px solid #f1f4f8;vertical-align:top}
+  tr.clickable{cursor:pointer}
+  tr.clickable:hover td{background:#fafbff}
+  tr.detail td{background:#fafbff}
+  tr.detail:hover td{background:#fafbff}
+  .detail-box{margin:2px 0 6px}
+  .detail-box .full-prompt{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:12.5px;color:#334155;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;margin-bottom:10px}
+  .call-row{display:grid;grid-template-columns:74px 1.4fr 1fr auto;gap:8px;align-items:center;font-size:12px;padding:4px 2px;border-bottom:1px dashed #eef1f6}
+  .call-row:last-child{border-bottom:none}
+  .empty{padding:26px 8px;text-align:center;color:var(--muted);font-size:13px}
+  .mono{font-family:"Cascadia Code",Consolas,monospace;font-size:11.5px}
+  .ellip{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ws{color:var(--muted);font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cell-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .note{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.6}
+  .recent-list .call-row{grid-template-columns:80px 1.5fr 1.2fr auto}
+  footer{color:var(--muted);font-size:12px;text-align:center;padding:8px 0 0}
+  .err{background:var(--bad-soft);color:var(--bad);border:1px solid #fecaca;border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:16px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">◈</div>
+    <div>
+      <h1>Cursor 用量与任务监控</h1>
+      <div class="sub">看懂 Cursor Auto 实际调用的模型 · 真实 Token 统计 · 纯本地运行</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <span id="live" class="live"><i></i>实时</span>
+    <span id="updated" class="muted small num">--</span>
+    <button id="btn-sync" class="btn" title="触发扫描本地 Cursor 会话库（最近 30 天）">扫描历史会话</button>
+  </div>
+</header>
+
+<main>
+  <div id="err" class="err" style="display:none"></div>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="panel active-panel">
+    <div class="panel-head">
+      <h2>正在执行的任务 <span class="hint">实时；以本地会话库校准结束状态，超过 90 秒无新事件标记为“等待输出”，30 分钟无活动移出</span></h2>
+      <span id="active-count" class="pill run">0</span>
+    </div>
+    <div id="active-list"></div>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel">
+      <div class="panel-head"><h2>Token 趋势</h2><span class="hint" id="trend-range">近 14 天</span></div>
+      <div id="trend"></div>
+      <div class="legend"><span><i style="background:#6366f1"></i>每轮总 Token（输入+输出+缓存读+缓存写）</span><span id="trend-total" class="num"></span></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>模型分布</h2><span class="hint">按每轮实际模型归属（多模型轮按比例分摊）</span></div>
+      <div id="models"></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>任务记录 <span class="hint" id="turns-meta"></span></h2>
+      <div class="tools">
+        <input type="search" id="q" placeholder="搜索任务 / 模型 / 工作区">
+        <select id="status-filter">
+          <option value="">全部状态</option>
+          <option value="running">进行中</option>
+          <option value="completed">已完成</option>
+          <option value="aborted">已中止</option>
+          <option value="error">失败</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-wrap"><table id="turns-table"></table></div>
+    <div class="note">点击任意一行可展开本轮提示词与 Token 明细。精确 Token 由 hook（<span class="mono">afterAgentResponse</span> / <span class="mono">stop</span>）在每轮结束时上报，<b>进行中显示按已生成内容估算的输出 Token（标 ~ 估算）</b>；<b>Auto</b> 模式下实际模型与漏报的结束状态由本地会话库逐轮校准回填，通常数秒内完成。</div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>历史会话 <span class="hint" id="sessions-meta">本地会话库扫描：标题 / 工作区 / 模型分布 / 消息数</span></h2>
+      <div class="tools"><input type="search" id="qs" placeholder="搜索会话 / 工作区 / 模型"></div>
+    </div>
+    <div class="table-wrap"><table id="sessions-table"></table></div>
+  </section>
+
+  <section class="panel recent-list">
+    <div class="panel-head"><h2>最近模型调用流水</h2><span class="hint">最近 80 次</span></div>
+    <div id="recent"></div>
+  </section>
+
+  <footer>Cursor Tracker · 数据源：Cursor Hooks + 本地 agent-host 会话库 · 刷新间隔 3 秒</footer>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var STATE = null;
+  var expanded = {};
+  var activeTab = null;
+
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function num(n){ n = Number(n||0); return n.toLocaleString("en-US"); }
+  function compact(n){
+    n = Number(n||0);
+    if(n >= 1e9) return (n/1e9).toFixed(2)+"B";
+    if(n >= 1e6) return (n/1e6).toFixed(2)+"M";
+    if(n >= 1e3) return (n/1e3).toFixed(1)+"k";
+    return String(n);
+  }
+  function pad(n){ return n<10 ? "0"+n : ""+n; }
+  function fmtClock(ms){
+    if(!ms) return "--";
+    var d = new Date(ms);
+    return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());
+  }
+  function fmtDT(ms){
+    if(!ms) return "--";
+    var d = new Date(ms);
+    return (d.getMonth()+1)+"-"+pad(d.getDate())+" "+pad(d.getHours())+":"+pad(d.getMinutes());
+  }
+  function fmtFull(ms){
+    if(!ms) return "--";
+    var d = new Date(ms);
+    return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+" "+pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds());
+  }
+  function fmtDur(ms){
+    if(ms == null || ms < 0) return "--";
+    var s = Math.floor(ms/1000);
+    if(s < 60) return s+"s";
+    var m = Math.floor(s/60); s = s%60;
+    if(m < 60) return m+"m "+pad(s)+"s";
+    var h = Math.floor(m/60); m = m%60;
+    return h+"h "+pad(m)+"m";
+  }
+  function wsName(p){
+    if(!p) return "";
+    var parts = String(p).replace(/\\/g,"/").split("/").filter(Boolean);
+    return parts.length ? parts[parts.length-1] : p;
+  }
+  function statusInfo(s){
+    s = String(s||"").toLowerCase();
+    if(s === "completed") return {text:"已完成", cls:"ok"};
+    if(s === "running") return {text:"进行中", cls:"run"};
+    if(s === "aborted" || s === "cancelled" || s === "canceled" || s === "stopped") return {text:"已中止", cls:"neutral"};
+    if(s === "error" || s === "failed" || s === "failure") return {text:"失败", cls:"bad"};
+    if(!s) return {text:"未知", cls:"neutral"};
+    return {text:s, cls:"neutral"};
+  }
+  function tokTotal(t){ return (t.input||0)+(t.output||0)+(t.cache_read||0)+(t.cache_write||0); }
+  function tokInline(t){
+    var total = tokTotal(t);
+    return '<span class="num" title="输入 '+num(t.input)+' · 输出 '+num(t.output)+' · 缓存读 '+num(t.cache_read)+' · 缓存写 '+num(t.cache_write)+'">'+compact(total)+'</span>';
+  }
+  function isAutoName(s){ s = String(s || "").toLowerCase(); return s === "default" || s === "auto"; }
+  function modelChip(t){
+    var req = t.requested_model || "";
+    if(t.model){
+      if(isAutoName(req) || !req){
+        return '<span class="chip req" title="请求模型：Auto（由 Cursor 服务端动态选模型，hook 只回报 default，实际模型从本地会话 blob 反查）">Auto</span><span class="arrow">→</span><span class="chip model" title="实际服务的模型">'+esc(t.model)+'</span>';
+      }
+      if(req !== t.model){
+        return '<span class="chip req" title="请求的模型">'+esc(req)+'</span><span class="arrow">→</span><span class="chip model" title="实际服务的模型">'+esc(t.model)+'</span>';
+      }
+      return '<span class="chip model">'+esc(t.model)+'</span>';
+    }
+    return '<span class="chip req" title="请求模型；实际模型待本地会话 blob 同步后回填">'+(isAutoName(req) || !req ? 'Auto · 解析中…' : esc(req)+' · 解析中…')+'</span>';
+  }
+
+  function renderKpis(s){
+    var today = s.kpis.today, total = s.kpis.total;
+    var html = "";
+    html += '<div class="kpi hero"><div class="label">今日 Token</div><div class="value num" title="'+num(today.tokens)+'">'+compact(today.tokens)+'</div>'
+          + '<div class="foot num">输入 '+compact(today.input)+' · 输出 '+compact(today.output)+' · 缓存读 '+compact(today.cache_read)+' · 缓存写 '+compact(today.cache_write)+'</div></div>';
+    html += '<div class="kpi"><div class="label">今日任务</div><div class="value num">'+num(today.turns)+'<small>轮</small></div><div class="foot">模型响应 '+num(today.calls)+' 条 · 累计 '+num(total.turns)+' 轮</div></div>';
+    html += '<div class="kpi"><div class="label">进行中任务</div><div class="value num">'+num(s.kpis.active)+'<small>个</small></div><div class="foot">近 30 分钟有活跃事件</div></div>';
+    html += '<div class="kpi"><div class="label">累计 Token</div><div class="value num" title="'+num(total.tokens)+'">'+compact(total.tokens)+'</div><div class="foot">共 '+num(total.turns)+' 轮任务 · '+num(total.calls)+' 条响应</div></div>';
+    html += '<div class="kpi"><div class="label">历史会话</div><div class="value num">'+num(s.sessions_total)+'</div><div class="foot">本地会话库扫描 · 展示最近 '+num(s.sessions.length)+' 条</div></div>';
+    $("kpis").innerHTML = html;
+  }
+
+  function activeTokenHtml(t){
+    if(t.tokens.total > 0){
+      return '<span>本轮 Token <b class="num" title="输入 '+num(t.tokens.input)+' · 输出 '+num(t.tokens.output)+' · 缓存读 '+num(t.tokens.cache_read)+' · 缓存写 '+num(t.tokens.cache_write)+'">'+num(t.tokens.total)+'</b>（'+num(t.calls_count)+' 次响应）</span>';
+    }
+    if(t.est_tokens > 0){
+      return '<span title="Cursor 在每轮结束时才通过 hook 上报精确 Token；当前为按本轮已生成的正文、思考与工具调用估算的输出侧 Token（不含输入与缓存），仅供参考">本轮 Token <b class="num">~'+compact(t.est_tokens)+'</b> <span class="muted">估算</span></span>';
+    }
+    return '<span title="Cursor 在每轮结束时才通过 hook 上报精确 Token，结束后自动显示">本轮 Token <b class="num">--</b> <span class="muted">结束后上报</span></span>';
+  }
+
+  function renderActive(s){
+    var box = $("active-list");
+    $("active-count").textContent = s.active.length + " 个进行中";
+    if(!s.active.length){
+      box.innerHTML = '<div class="active-empty"><span class="dot"></span>当前没有正在执行的任务。在 Cursor 里发一条消息，这里会实时出现。</div>';
+      return;
+    }
+    var html = "";
+    s.active.forEach(function(t){
+      var badge = t.waiting
+        ? '<span class="running-badge waiting"><i></i>等待输出 '+fmtDur(t.idle_ms)+'</span>'
+        : '<span class="running-badge"><i></i>执行中</span>';
+      html += '<div class="task">'
+        + '<div class="task-top"><div class="task-title">'+esc(t.title || "（新会话）")+' '+badge+'</div>'
+        + '<div class="small muted num" title="'+fmtFull(t.started_ms)+'">开始 '+fmtClock(t.started_ms)+'</div></div>'
+        + '<div class="task-prompt">'+esc(t.prompt || "（未捕获到提示词）")+'</div>'
+        + '<div class="task-meta">'
+        +   '<span>模型 '+modelChip(t)+'</span>'
+        +   '<span>已用时 <b class="num elapsed" data-start="'+(t.started_ms||0)+'">'+fmtDur(t.elapsed_ms)+'</b></span>'
+        +   activeTokenHtml(t)
+        +   (t.workspace ? '<span class="ws" title="'+esc(t.workspace)+'">📁 '+esc(wsName(t.workspace))+'</span>' : '')
+        + '</div></div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function niceMax(v){
+    if(v <= 1) return 1;
+    var exp = Math.floor(Math.log10(v));
+    var base = Math.pow(10, exp);
+    var f = v / base;
+    var nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+    return nf * base;
+  }
+
+  function renderTrend(s){
+    var W = 640, H = 232, padL = 46, padR = 14, padT = 28, padB = 30;
+    var tr = s.trend || [];
+    var iw = W - padL - padR, ih = H - padT - padB;
+    var max = Math.max.apply(null, tr.map(function(d){ return d.tokens; }).concat([1]));
+    var top = niceMax(max);
+    var svg = '<svg viewBox="0 0 '+W+' '+H+'" class="chart" role="img" aria-label="Token 趋势">';
+    for(var i=0; i<=4; i++){
+      var y = padT + ih * i / 4;
+      svg += '<line x1="'+padL+'" y1="'+y+'" x2="'+(W-padR)+'" y2="'+y+'" class="grid"/>';
+      svg += '<text x="'+(padL-8)+'" y="'+(y+3.5)+'" text-anchor="end" class="axis">'+compact(top*(1-i/4))+'</text>';
+    }
+    var bw = Math.min(30, iw / Math.max(tr.length,1) * 0.52);
+    tr.forEach(function(d, i){
+      var cx = padL + iw * (i + 0.5) / tr.length;
+      var h = ih * (d.tokens / top);
+      var y = padT + ih - h;
+      if(d.tokens > 0){
+        svg += '<rect x="'+(cx-bw/2)+'" y="'+y+'" width="'+bw+'" height="'+Math.max(h,2)+'" rx="4" class="bar"><title>'+d.date+' 总计 '+num(d.tokens)+' tokens\n输入 '+num(d.input)+' · 输出 '+num(d.output)+'\n缓存读 '+num(d.cache_read)+' · 缓存写 '+num(d.cache_write)+'\n'+d.calls+' 次调用 · '+d.turns+' 轮任务</title></rect>';
+        svg += '<text x="'+cx+'" y="'+(y-6)+'" text-anchor="middle" class="val">'+compact(d.tokens)+'</text>';
+      } else {
+        svg += '<rect x="'+(cx-bw/2)+'" y="'+(padT+ih-2)+'" width="'+bw+'" height="2" rx="1" class="bar-zero"/>';
+      }
+      if(i % 2 === 0 || i === tr.length - 1){
+        svg += '<text x="'+cx+'" y="'+(H-8)+'" text-anchor="middle" class="axis">'+d.date.slice(5)+'</text>';
+      }
+    });
+    svg += '</svg>';
+    $("trend").innerHTML = svg;
+    var sum = tr.reduce(function(a,d){ return a + d.tokens; }, 0);
+    $("trend-total").textContent = "近 14 天合计 " + num(sum);
+  }
+
+  function renderModels(s){
+    var box = $("models");
+    if(!s.models || !s.models.length){
+      box.innerHTML = '<div class="empty">暂无模型统计。等 hook 采集到第一轮任务后会出现在这里。</div>';
+      return;
+    }
+    var html = "";
+    s.models.forEach(function(m){
+      html += '<div class="model-row">'
+        + '<div class="model-name" title="'+esc(m.model)+'">'+esc(m.model)+'</div>'
+        + '<div class="bar-track"><div class="bar-fill" style="width:'+Math.max(m.share, 1.5)+'%"></div></div>'
+        + '<div class="model-stat num"><b>'+compact(m.tokens)+'</b> tok · '+num(m.turns != null ? m.turns : m.calls)+' 轮 · '+m.share+'%</div>'
+        + '</div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function turnRow(t, idx){
+    var st = statusInfo(t.status);
+    var open = !!expanded[t.generation_id];
+    var modelCell = modelChip(t);
+    var title = t.title || "（未命名会话）";
+    var promptShort = (t.prompt || "").replace(/\s+/g," ").slice(0, 70);
+    var dur = t.ended_ms ? fmtDur(t.ended_ms - t.started_ms) : "";
+    var html = '<tr class="clickable" data-gen="'+esc(t.generation_id)+'">'
+      + '<td class="num" title="'+fmtFull(t.started_ms)+'">'+fmtDT(t.started_ms)+'</td>'
+      + '<td><div class="ellip" title="'+esc(title)+'">'+esc(title)+'</div><div class="cell-sub ellip" title="'+esc(t.prompt||"")+'">'+esc(promptShort || "—")+'</div></td>'
+      + '<td><div class="ws" title="'+esc(t.workspace||"")+'">'+esc(wsName(t.workspace) || "—")+'</div></td>'
+      + '<td>'+modelCell+'</td>'
+      + '<td class="num" title="输入 '+num(t.tokens.input)+' · 输出 '+num(t.tokens.output)+' · 缓存读 '+num(t.tokens.cache_read)+' · 缓存写 '+num(t.tokens.cache_write)+(t.tokens.total===0 && t.est_tokens ? '；进行中估算值' : '')+'">'
+      + (t.tokens.total===0 && t.status==='running'
+          ? (t.est_tokens ? '~'+compact(t.est_tokens)+'<div class="cell-sub">估算 · 结束后实报</div>' : '<span class="muted">--</span><div class="cell-sub">结束后上报</div>')
+          : compact(t.tokens.total)+'<div class="cell-sub">↓'+compact(t.tokens.input)+' ↑'+compact(t.tokens.output)+' ⚡'+compact(t.tokens.cache_read+t.tokens.cache_write)+'</div>')
+      + '</td>'
+      + '<td class="num">'+num(t.calls_count)+'</td>'
+      + '<td class="num">'+(t.ended_ms ? dur : (t.status === "running" ? '<span class="pill run">进行中</span>' : '--'))+'</td>'      + '<td><span class="pill '+st.cls+'">'+st.text+'</span></td>'
+      + '</tr>';
+    if(open){
+      var calls = (t.calls || []).filter(function(c){ return c.model; }).map(function(c){
+        return '<div class="call-row">'
+          + '<span class="num muted">'+fmtClock(c.ts_ms)+'</span>'
+          + '<span><span class="chip model">'+esc(c.model)+'</span></span>'
+          + '<span class="num">↓'+num(c.input)+' ↑'+num(c.output)+' <span class="muted">⚡'+num((c.cache_read||0)+(c.cache_write||0))+'</span></span>'
+          + '<span class="num muted" title="输入/输出/缓存读/缓存写">'+compact((c.input||0)+(c.output||0)+(c.cache_read||0)+(c.cache_write||0))+'</span>'
+          + '</div>';
+      }).join("");
+      html += '<tr class="detail"><td colspan="8"><div class="detail-box">'
+        + (t.prompt ? '<div class="full-prompt">'+esc(t.prompt)+'</div>' : '')
+        + (calls || '<div class="muted small">本轮没有模型调用明细（Token 明细从启用 hook 后开始记录）。</div>')
+        + '<div class="cell-sub" style="margin-top:8px">会话 '+esc(t.conversation_id||"—")+' · 轮次 '+esc(t.generation_id)+'</div>'
+        + '</div></td></tr>';
+    }
+    return html;
+  }
+
+  function renderTurns(s){
+    var q = ($("q").value || "").trim().toLowerCase();
+    var stf = $("status-filter").value;
+    var rows = s.turns.filter(function(t){
+      if(stf){
+        if(stf === "aborted"){ if(!["aborted","cancelled","canceled","stopped"].indexOf(String(t.status).toLowerCase()) >= 0) return false; }
+        else if(String(t.status).toLowerCase() !== stf) return false;
+      }
+      if(q){
+        var hay = [t.title, t.prompt, t.model, t.requested_model, t.workspace, t.conversation_id].join(" ").toLowerCase();
+        if(hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    });
+    $("turns-meta").textContent = "共 " + s.turns_total + " 轮，当前显示 " + rows.length + " 轮";
+    var table = $("turns-table");
+    if(!rows.length){
+      table.innerHTML = '<tbody><tr><td><div class="empty">'+(s.turns_total ? "没有匹配条件的任务" : "还没有任务记录。在 Cursor 里发一条消息后，这里会自动出现；若一直没有，请检查 ~/.cursor/hooks.json 里的 hook 是否生效。")+'</div></td></tr></tbody>';
+      return;
+    }
+    var html = '<thead><tr><th>开始时间</th><th>任务</th><th>工作区</th><th>模型（请求 → 实际）</th><th>Token</th><th>响应</th><th>耗时</th><th>状态</th></tr></thead><tbody>';
+    html += rows.slice(0, 200).map(turnRow).join("");
+    html += '</tbody>';
+    table.innerHTML = html;
+  }
+
+  function renderSessions(s){
+    var q = ($("qs").value || "").trim().toLowerCase();
+    var rows = s.sessions.filter(function(x){
+      if(!q) return true;
+      var hay = [x.title, x.workspace, (x.workspaces||[]).join(" "), Object.keys(x.models||{}).join(" ")].join(" ").toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    var table = $("sessions-table");
+    $("sessions-meta").textContent = "本地会话库共 " + s.sessions_total + " 个会话，显示 " + rows.length + " 个 · 模型/消息数来自会话 blob 扫描";
+    if(!rows.length){
+      table.innerHTML = '<tbody><tr><td><div class="empty">没有匹配的会话</div></td></tr></tbody>';
+      return;
+    }
+    var html = '<thead><tr><th>更新时间</th><th>会话</th><th>工作区</th><th>模型分布（使用轮次）</th><th>消息</th><th>Hook Token</th></tr></thead><tbody>';
+    rows.slice(0, 100).forEach(function(x){
+      var ms = Object.keys(x.models||{}).sort(function(a,b){ return x.models[b]-x.models[a]; });
+      var chips = ms.length
+        ? ms.map(function(m){ return '<span class="chip model" style="margin:0 4px 4px 0">'+esc(m)+' ×'+x.models[m]+'</span>'; }).join("")
+        : '<span class="muted small">'+(x.scanned_ms ? "未识别到模型" : "未扫描（点击右上角扫描）")+'</span>';
+      html += '<tr>'
+        + '<td class="num" title="'+fmtFull(x.updated_ms)+'">'+fmtDT(x.updated_ms)+'</td>'
+        + '<td><div class="ellip" title="'+esc(x.title)+'">'+esc(x.title)+'</div><div class="cell-sub ellip mono" title="'+esc(x.id)+'">'+esc(x.id.slice(0,8))+'</div></td>'
+        + '<td><div class="ws" title="'+esc(x.workspace)+'">'+esc(wsName(x.workspace) || "—")+'</div></td>'
+        + '<td style="max-width:360px" title="括号内为使用该模型的轮次数">'+chips+'</td>'
+        + '<td class="num small" title="用户 = 实际提问消息数；助手 = 助手回复轮次数（一轮内含多次模型/工具步骤）">'+x.user_msgs+' 用户 / '+x.assistant_msgs+' 助手</td>'
+        + '<td class="num">'+(x.hook_tokens ? num(x.hook_tokens) : '<span class="muted">—</span>')+'</td>'
+        + '</tr>';
+    });
+    html += '</tbody>';
+    table.innerHTML = html;
+  }
+
+  function renderRecent(s){
+    var box = $("recent");
+    if(!s.recent_calls || !s.recent_calls.length){
+      box.innerHTML = '<div class="empty">暂无调用流水</div>';
+      return;
+    }
+    var html = "";
+    s.recent_calls.slice(0, 40).forEach(function(c){
+      html += '<div class="call-row">'
+        + '<span class="num muted">'+fmtClock(c.ts_ms)+'</span>'
+        + '<span><span class="chip model">'+esc(c.model)+'</span> <span class="muted small ellip" style="display:inline-block;max-width:220px;vertical-align:middle" title="'+esc(c.title)+'">'+esc(c.title || "")+'</span></span>'
+        + '<span class="num muted">↓'+compact(c.input)+' ↑'+compact(c.output)+' ⚡'+compact((c.cache_read||0)+(c.cache_write||0))+'</span>'
+        + '<span class="num"><b>'+compact(c.total)+'</b></span>'
+        + '</div>';
+    });
+    box.innerHTML = html;
+  }
+
+  function renderAll(s){
+    STATE = s;
+    renderKpis(s);
+    renderActive(s);
+    renderTrend(s);
+    renderModels(s);
+    renderTurns(s);
+    renderSessions(s);
+    renderRecent(s);
+    var live = $("live");
+    live.className = "live";
+    live.innerHTML = "<i></i>实时";
+    $("updated").textContent = "更新于 " + fmtClock(s.generated_at);
+  }
+
+  function tickElapsed(){
+    document.querySelectorAll(".elapsed").forEach(function(el){
+      var st = Number(el.getAttribute("data-start")||0);
+      if(st) el.textContent = fmtDur(Date.now() - st);
+    });
+  }
+
+  var loading = false;
+  function fetchSnap(){
+    if(loading) return;
+    loading = true;
+    fetch("/api/snapshot?days=14", {cache:"no-store"})
+      .then(function(r){ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); })
+      .then(function(s){
+        if(s && s.error) throw new Error(s.error);
+        $("err").style.display = "none";
+        renderAll(s);
+      })
+      .catch(function(e){
+        var live = $("live");
+        live.className = "live off";
+        live.innerHTML = "<i></i>连接中断";
+        var err = $("err");
+        err.style.display = "block";
+        err.textContent = "无法连接本地服务：" + e.message + "\n请确认 server.py 仍在运行（python server.py）。";
+      })
+      .finally(function(){ loading = false; });
+  }
+
+  $("q").addEventListener("input", function(){ if(STATE) renderTurns(STATE); });
+  $("status-filter").addEventListener("change", function(){ if(STATE) renderTurns(STATE); });
+  $("qs").addEventListener("input", function(){ if(STATE) renderSessions(STATE); });
+  $("turns-table").addEventListener("click", function(ev){
+    var tr = ev.target.closest("tr.clickable");
+    if(!tr || !STATE) return;
+    var gen = tr.getAttribute("data-gen");
+    expanded[gen] = !expanded[gen];
+    renderTurns(STATE);
+  });
+  $("btn-sync").addEventListener("click", function(){
+    var b = this; b.disabled = true; b.textContent = "扫描中…";
+    fetch("/api/sync", {method:"POST"}).then(function(){
+      setTimeout(fetchSnap, 2000);
+      setTimeout(function(){ b.disabled = false; b.textContent = "扫描历史会话"; fetchSnap(); }, 10000);
+    }).catch(function(){ b.disabled = false; b.textContent = "扫描历史会话"; });
+  });
+
+  setInterval(fetchSnap, 3000);
+  setInterval(tickElapsed, 1000);
+  fetchSnap();
+})();
+</script>
+</body>
+</html>
